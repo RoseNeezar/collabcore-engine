@@ -32,5 +32,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shasum -a 256 collabcore-engine-*-darwin-arm64.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes "The coding engine inside CollabCore for Mac. An unofficial fork based on the T3 Code source code. Not affiliated with T3 Tools, Inc." \
             collabcore-engine-*-darwin-arm64.tar.gz SHA256SUMS
