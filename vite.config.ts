@@ -1,7 +1,6 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
-import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-allowlist.json" with { type: "json" };
@@ -97,11 +96,8 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
     "Pick a glyph by meaning from PullRequestGlyph in apps/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
 };
 
-// Vite+ supports remote configuration before its published types include it.
-const cacheUrl = remoteCacheUrl(import.meta.dirname);
 const taskCacheConfig = {
   scripts: false,
-  ...(cacheUrl ? { remote: { url: cacheUrl } } : {}),
 };
 
 // Every Effect diagnostic is listed: an unlisted one runs at its upstream default.
@@ -267,7 +263,6 @@ const EFFECT_RULES = {
 export const lintIgnorePatterns = [
   ".repos",
   ".repos/**",
-  "infra/task-cache/vendor/**",
   "dist",
   "dist-electron",
   "node_modules",
@@ -379,7 +374,6 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
-      "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
       ".alchemy",

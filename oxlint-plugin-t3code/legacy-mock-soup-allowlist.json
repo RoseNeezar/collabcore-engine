@@ -198,7 +198,6 @@
   "apps/web/src/themeBackground.test.ts",
   "apps/web/src/versionSkew.test.ts",
   "apps/web/src/worktreeLayoutApproval.test.ts",
-  "infra/task-cache/src/Cache.test.ts",
   "oxlint-plugin-t3code/rules/no-wall-clock-in-tests.test.ts",
   "packages/provider-cursor/src/server/CursorAgentSdk.test.ts",
   "packages/provider-cursor/src/server/CursorSdk.test.ts",

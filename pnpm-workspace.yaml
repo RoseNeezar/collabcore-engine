@@ -1,7 +1,6 @@
 packages:
   - apps/*
   - evals
-  - infra/*
   - oxlint-plugin-t3code
   - packages/*
   - scripts
@@ -22,34 +21,18 @@ allowBuilds:
   # Ships CPU prebuilds; its postinstall downloads CUDA providers on linux x64.
   onnxruntime-node: false
   sharp: true
-  workerd: false
 
 catalog:
-  "@alchemy.run/aws": 2.0.0-beta.88
-  "@alchemy.run/axiom": 2.0.0-beta.88
-  "@alchemy.run/cloudflare": 2.0.0-beta.88
-  "@alchemy.run/drizzle": 2.0.0-beta.88
-  "@alchemy.run/planetscale": 2.0.0-beta.88
-  "@alchemy.run/test": 2.0.0-beta.88
-  "@clerk/backend": 3.39.0
   "@clerk/clerk-js": 6.50.4
   "@clerk/electron": 0.1.28
   "@clerk/electron-passkeys": 0.0.3
   "@clerk/react": 6.22.1
   "@clerk/shared": 4.53.3
-  "@cloudflare/workers-types": 5.20261129.1
-  "@distilled.cloud/axiom": 1.0.0-rc.23
-  # Must match the version alchemy depends on: the relay overrides its
-  # Cloudflare retry policy through this package's Retry service.
-  "@distilled.cloud/cloudflare": 1.0.0-rc.23
   "@effect/atom-react": 4.2.0
   "@effect/graphql-generator": 4.2.0
   "@effect/openapi-generator": 4.2.0
-  "@effect/platform-bun": 4.2.0
   "@effect/platform-node": 4.2.0
   "@effect/platform-node-shared": 4.2.0
-  "@effect/sql-pg": 4.2.0
-  "@effect/sql-sqlite-do": 4.2.0
   "@effect/vitest": 4.2.0
   "@legendapp/list": 3.9.0
   "@noble/curves": 1.9.1
@@ -64,16 +47,12 @@ catalog:
   "@types/react": ~19.3.0
   "@types/react-dom": ~19.3.0
   "@types/ws": 8.18.2
-  alchemy: 2.0.0-beta.88
   culori: ^4.0.2
   effect: 4.2.0
-  jose: 6.2.2
   jsonc-parser: 3.3.1
   jszip: 3.10.1
   lightningcss: 1.33.0
   pele: ^1.8.0
-  # The relay deploy runs Alchemy migrations, whose Postgres executor needs the raw pg driver.
-  pg: 8.23.1
   react: 19.3.0
   react-dom: 19.3.0
   tailwindcss: 4.3.3
@@ -109,7 +88,6 @@ overrides:
   micromark-core-commonmark: 2.0.3
   micromark-extension-gfm-footnote: 2.1.0
   mdast-util-to-hast: 13.2.1
-  alchemy: "catalog:"
   "@cursor/sdk": 1.5.5
   "@ff-labs/fff-node": 0.11.0
   "@legendapp/list": 3.9.0
@@ -118,9 +96,6 @@ overrides:
   node-pty: 1.2.0-beta.15
   "@vitest/browser": 5.1.2
   "@opencode-ai/sdk": 1.15.13
-  # @cloudflare/unenv-preset peers on this exact version, but alchemy's runtime
-  # takes a caret range, so lockfile-free installs drift to a newer prerelease.
-  unenv: 2.0.0-rc.24
   # The SDK always receives the user's Claude executable, so its bundled binaries are unused.
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-x64": "-"
@@ -130,7 +105,6 @@ overrides:
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64": "-"
-  "@clerk/backend": "catalog:"
   "@clerk/clerk-js": "catalog:"
   "@clerk/clerk-js>@base-org/account": "-"
   "@clerk/clerk-js>@coinbase/wallet-sdk": "-"
@@ -140,10 +114,8 @@ overrides:
   "@clerk/react": "catalog:"
   "@clerk/shared": "catalog:"
   "@effect/atom-react": "catalog:"
-  "@effect/platform-bun": "catalog:"
   "@effect/platform-node": "catalog:"
   "@effect/platform-node-shared": "catalog:"
-  "@effect/sql-pg": "catalog:"
   "@effect/vitest": "catalog:"
   "@effect/vitest>vitest": "-"
   # Resolve below remark-math so Vite, Metro and Node use the same tokenizer.
@@ -172,11 +144,6 @@ overrides:
   vite: "catalog:"
   vite-plus: "catalog:"
   yaml: "catalog:"
-  # @vercel/routing-utils pins exactly 6.1.0, which has a ReDoS advisory (GHSA-9wv6-86v2-598j).
-  "@vercel/routing-utils>path-to-regexp": 6.3.0
-  # zod 3 has a high advisory (GHSA-mrhx-c7xc-m3w5) fixed only in 4.6.6. @vercel/config only
-  # builds a z.object of z.string().regex() and calls parse, which zod 4 keeps unchanged.
-  "@vercel/config>zod": 4.6.7
 
 packageExtensions:
   # Our patch makes @effect/vitest import vite-plus/test. A catalog: spec here
@@ -194,7 +161,6 @@ patchedDependencies:
   micromark-core-commonmark@2.0.3: patches/micromark-core-commonmark@2.0.3.patch
   micromark-extension-gfm-footnote@2.1.0: patches/micromark-extension-gfm-footnote@2.1.0.patch
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
-  "@alchemy.run/test@2.0.0-beta.88": patches/@alchemy.run__test@2.0.0-beta.88.patch
   "@effect/vitest@4.2.0": patches/@effect__vitest@4.2.0.patch
   "@ff-labs/fff-node@0.11.0": patches/@ff-labs__fff-node@0.11.0.patch
   # Exports the dependency-light subpaths mobile and the web diff parser import, re-measures
@@ -249,8 +215,6 @@ peerDependencyRules:
 permissions:
   "@tanstack/router-plugin":
     skills: false
-  drizzle-kit:
-    skills: false
 
 # @cursor/sdk finds its platform package (sandbox helper, rg, tree-sitter) by
 # walking up from the entry script for node_modules/@cursor/sdk-<platform>-<arch>.
@@ -280,11 +244,8 @@ minimumReleaseAgeExclude:
   - "@effect/atom-react@4.2.0"
   - "@effect/graphql-generator@4.2.0"
   - "@effect/openapi-generator@4.2.0"
-  - "@effect/platform-bun@4.2.0"
   - "@effect/platform-node-shared@4.2.0"
   - "@effect/platform-node@4.2.0"
-  - "@effect/sql-pg@4.2.0"
-  - "@effect/sql-sqlite-do@4.2.0"
   - "@effect/vitest@4.2.0"
   - effect@4.2.0
   - "@voidzero-dev/vite-plus-core@8.4.0"
@@ -297,7 +258,6 @@ minimumReleaseAgeExclude:
   - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.9.0"
   - "@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0"
   - vite-plus@1.9.0
-  - "@clerk/backend@3.39.0"
   - "@clerk/clerk-js@6.50.4"
   - "@clerk/electron@0.1.28"
   - "@clerk/expo-native-components@1.1.3"

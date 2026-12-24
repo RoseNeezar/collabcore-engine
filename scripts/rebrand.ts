@@ -25,11 +25,15 @@ const ts = require("typescript") as TypeScript;
 const REMOVED = [
   ".agents/skills/launch-video",
   ".agents/skills/test-t3-mobile",
+  ".repos/alchemy",
+  ".task-cache.json",
+  ".vercelignore",
   "apps/desktop",
   "apps/docs",
   "apps/marketing",
   "apps/mobile",
   "apps/mobile-nitro",
+  "apps/web/vercel.ts",
   "assets/README.md",
   "assets/dev",
   "assets/nightly",
@@ -38,7 +42,9 @@ const REMOVED = [
   "docs/internals/12_mobile-navigation.md",
   "docs/internals/13_mobile-development.md",
   "docs/internals/images",
+  "docs/operations/02_connect-setup.md",
   "docs/operations/03_release.md",
+  "docs/operations/05_relay-observability.md",
   "docs/user/browser-import.md",
   "docs/user/default-browser.md",
   "docs/user/home-screen-widgets.md",
@@ -46,17 +52,22 @@ const REMOVED = [
   "docs/user/images/right-panel.webp",
   "docs/user/mobile-notifications.md",
   "docs/user/snap-shot.md",
+  "infra",
   "native/apple-speech",
   "native/browser-secret",
   "native/hyprland-snap-shot",
   "native/kde-snap-shot",
   "packaging",
+  "scripts/apply-web-brand-assets.ts",
   "scripts/aur-release.test.ts",
   "scripts/build-desktop-artifact.test.ts",
   "scripts/build-desktop-artifact.ts",
   "scripts/export-android-icons.ts",
   "scripts/export-brand-icons.ts",
   "scripts/fixtures/desktop-launch",
+  "scripts/install.ps1",
+  "scripts/install.sh",
+  "scripts/install.test.ts",
   "scripts/lib/build-target-arch.ts",
   "scripts/lib/desktop-external-packages.ts",
   "scripts/lib/icon-export.ts",
@@ -115,8 +126,8 @@ const COMMANDS =
   "app|auth|browser|connect|environment|feedback|install|link|logs|pair|policy|project|serve|service|start|status|theme|thread|triage|uninstall|up|update|workflow";
 
 function rebrand(text: string): string {
-  // The credit to the original project must keep its name.
-  if (text.includes("unofficial fork")) return text;
+  // The credit to the original project and its license terms must keep its name.
+  if (/unofficial fork|T3 Tools, Inc\./.test(text)) return text;
   return (
     text
       .replaceAll("T3 Code", "CollabCore")
@@ -164,7 +175,7 @@ function rebrandSource(path: string, source: string): string {
 const catalogDir = "apps/web/src/i18n/translations";
 const listed = NodeChildProcess.execFileSync(
   "git",
-  ["ls-files", "apps/server", "apps/web", "packages", "skills"],
+  ["ls-files", "apps/server", "apps/web", "docs/user", "packages", "skills"],
   { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
 ).split("\n");
 
@@ -176,7 +187,7 @@ for (const path of listed) {
   if (!NodeFS.existsSync(absolute)) continue;
   const source = NodeFS.readFileSync(absolute, "utf8");
   if (!/T3|t3 /.test(source)) continue;
-  const next = isCode ? rebrandSource(path, source) : rebrand(source);
+  const next = isCode ? rebrandSource(path, source) : source.split("\n").map(rebrand).join("\n");
   if (next !== source) {
     NodeFS.writeFileSync(absolute, next);
     console.log(path);
@@ -220,6 +231,6 @@ for (const [name, old] of before) {
 }
 NodeChildProcess.execFileSync(
   NodePath.join(root, "node_modules/.bin/vp"),
-  ["fmt", NodePath.join(root, catalogDir)],
+  ["fmt", NodePath.join(root, catalogDir), NodePath.join(root, "docs/user")],
   { cwd: root, stdio: "inherit" },
 );
