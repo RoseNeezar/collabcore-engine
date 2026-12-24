@@ -184,7 +184,7 @@ function makeSubcommandEntries(
       name: "serve",
       shortDescription: "Run CollabCore in this terminal, with no browser.",
       description:
-        "Run CollabCore in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `collabcore-engine pair`. To set up access from your other devices, run `collabcore-engine up`.",
+        "Run CollabCore in this terminal without opening a browser, and print pairing details.",
       load: () => import("./cli/serverCommand.ts").then((m) => m.serveCommand),
     },
     {
@@ -322,9 +322,7 @@ async function buildCli({
   );
 
   return Command.make("collabcore-engine", { ...sharedServerCommandFlags }).pipe(
-    Command.withDescription(
-      "Run CollabCore in this terminal and open it in your browser. To use it from your other devices, run `collabcore-engine up`.",
-    ),
+    Command.withDescription("Run CollabCore in this terminal and open it in your browser."),
     Command.withHandler((flags) =>
       Effect.promise(() => import("./cli/serverCommand.ts")).pipe(
         Effect.flatMap(({ runDefaultServerCommand }) => runDefaultServerCommand(flags)),

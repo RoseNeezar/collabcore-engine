@@ -14,7 +14,7 @@ describe("resolveT3McpToolPresentation", () => {
         "mcp__t3-code__",
         "mcp__t3_code__",
         "mcp__t3code__",
-        "CollabCore-code.",
+        "T3-code.",
         "t3code.",
         "t3-code-direct.",
         "mcp__t3_code_direct__",

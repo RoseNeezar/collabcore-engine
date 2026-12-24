@@ -14,7 +14,7 @@ The coding engine inside the CollabCore app for Mac. It is a local server with a
 - No analytics, no cloud relay, no sign-in and no update checks. The server listens on this Mac only, unless you pass `--host`.
 - The server starts without waiting for your login shell.
 - Claude starts with `--chrome` by default. You can change this in Settings, Providers.
-- Only the server and web interface are built and tested here. The desktop, mobile and marketing apps are unchanged upstream source and are not released from this repository.
+- Only the server and web interface are built and tested here. The upstream desktop, mobile, marketing and documentation apps are not in this repository.
 
 ## Run
 
@@ -45,9 +45,10 @@ The archive is written to `release/`. A tag such as `v0.1.17-cc.1` makes GitHub 
 git fetch upstream --tags
 git merge <tag>
 node scripts/rebrand.ts
+pnpm install --lockfile-only
 ```
 
-`scripts/rebrand.ts` replaces the upstream product name in text that people and agents read. Upstream branding rules are in [TRADEMARK.md](./TRADEMARK.md).
+`scripts/rebrand.ts` deletes the upstream apps and logos that this repository does not ship. A merge brings them back, and shows a conflict for each one that upstream changed. It also replaces the upstream product name in text that people and agents read. Upstream branding rules are in [TRADEMARK.md](./TRADEMARK.md).
 
 ## License
 
