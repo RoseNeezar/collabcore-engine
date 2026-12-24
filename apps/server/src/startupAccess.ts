@@ -12,7 +12,6 @@ import {
 } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { QrCode } from "@t3tools/shared/qrCode";
-import { buildPairingAppLink } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -267,11 +266,10 @@ export const renderTerminalQrCode = (value: string, margin = 2): string => {
 
 const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string =>
   [
-    "T3 Code server is ready.",
+    "CollabCore server is ready.",
     `Connection string: ${accessInfo.connectionString}`,
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,
-    `App link: ${buildPairingAppLink(accessInfo.pairingUrl)}`,
     ...(accessInfo.connectionString.startsWith("https://") ||
     isLoopbackHost(new URL(accessInfo.connectionString).hostname)
       ? []
@@ -280,8 +278,6 @@ const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string 
           "Warning: this address uses plain HTTP. Anyone on the same network can read the",
           "token and control this machine. Use it over a VPN or tailnet you trust.",
         ]),
-    "",
-    renderTerminalQrCode(accessInfo.pairingUrl),
     "",
   ].join("\n");
 
@@ -361,10 +357,10 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const pairCommand =
     baseDir === (yield* resolveBaseDir(undefined))
-      ? "t3 pair"
-      : `t3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
+      ? "collabcore-engine pair"
+      : `collabcore-engine pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
   return [
-    "T3 Code server is ready.",
+    "CollabCore server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
     `Run \`${pairCommand}\` on this machine to connect a device.`,
     "",

@@ -266,8 +266,36 @@ export function listExistingPosixCliDirs(
   return [
     platform === "darwin" ? "/opt/homebrew/bin" : "/home/linuxbrew/.linuxbrew/bin",
     "/usr/local/bin",
-    ...(home ? [`${home}/.local/bin`] : []),
+    ...(home
+      ? [
+          `${home}/.local/bin`,
+          `${home}/.claude/local`,
+          `${home}/.volta/bin`,
+          `${home}/.bun/bin`,
+          `${home}/.cargo/bin`,
+          `${home}/.npm-global/bin`,
+          `${home}/Library/pnpm`,
+          `${home}/.local/share/pnpm`,
+          `${home}/.local/share/mise/shims`,
+          `${home}/.asdf/shims`,
+          `${home}/Library/Application Support/fnm/aliases/default/bin`,
+          `${home}/.local/share/fnm/aliases/default/bin`,
+          ...newestNvmBin(home),
+        ]
+      : []),
   ].filter(isDirectory);
+}
+
+function newestNvmBin(home: string): ReadonlyArray<string> {
+  const versions = `${home}/.nvm/versions/node`;
+  try {
+    const newest = [...NodeFS.readdirSync(versions)]
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
+      .at(-1);
+    return newest ? [`${versions}/${newest}/bin`] : [];
+  } catch {
+    return [];
+  }
 }
 
 function envCaptureStart(name: string): string {

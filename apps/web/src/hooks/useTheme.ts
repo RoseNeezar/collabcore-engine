@@ -42,10 +42,10 @@ const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
-  resolvedTheme: "light",
+  resolvedTheme: "dark",
   systemDark: false,
-  followSystem: true,
-  appearanceMode: "system",
+  followSystem: false,
+  appearanceMode: "dark",
   themeHalves: null,
 };
 
@@ -168,6 +168,12 @@ export function readAppearanceModePreference(
     try {
       const raw = window.localStorage.getItem(THEME_APPEARANCE_MODE_STORAGE_KEY);
       if (isThemePreferenceMode(raw)) return raw;
+      if (
+        window.localStorage.getItem(STORAGE_KEY) === null &&
+        window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY) === null
+      ) {
+        return DEFAULT_THEME_SNAPSHOT.appearanceMode;
+      }
     } catch {
       onReadFailure?.();
     }

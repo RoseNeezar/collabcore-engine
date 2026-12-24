@@ -24,7 +24,7 @@ const { clerkPublishableKey } = cloudConfig;
 const app = <AppRoot router={router} />;
 
 // Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
-const managedAuthShellModule = hasCloudPublicConfig(cloudConfig)
+const managedAuthShellModule = hasCloudPublicConfig()
   ? isElectron
     ? import("./components/clerk/ElectronManagedAuthShell")
     : import("./components/clerk/BrowserManagedAuthShell")

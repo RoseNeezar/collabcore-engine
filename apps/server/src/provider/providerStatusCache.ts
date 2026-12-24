@@ -28,8 +28,9 @@ const mergeProviderModels = (
 };
 
 const BUILT_IN_DRIVER_ORDER: ReadonlyArray<string> = [
-  "codex",
+  // First, so a new thread starts on Claude when it is ready.
   "claudeAgent",
+  "codex",
   "cursor",
   "opencode",
   "antigravity",

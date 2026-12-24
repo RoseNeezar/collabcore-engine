@@ -7,14 +7,11 @@ import {
   makeWindowsPathReader,
   mergePathEntries,
   mergePathValues,
-  readEnvironmentFromLoginShell,
-  readPathFromLaunchctl,
   resolveWindowsEnvironment,
   setWindowsPath,
   WindowsPathRegistry,
   WindowsShellEnvironment,
 } from "@t3tools/shared/shell";
-import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,8 +20,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- the shared login shell probe runs synchronously through execFileSync.
-import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- PATH is fixed in one synchronous step at startup.
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 
@@ -51,34 +48,44 @@ const LOGIN_SHELL_ENV_NAMES = [
   "T3CODE_FEATURE_FLAGS",
 ] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
-const SLOW_LOGIN_SHELL_TIMEOUT_MS = 20_000;
+/** For the read at startup, which nobody waits for. */
+export const SLOW_LOGIN_SHELL_TIMEOUT = Duration.seconds(20);
 
-type PosixShellProbeExecFile = NonNullable<Parameters<typeof readEnvironmentFromLoginShell>[2]>;
+type LoginShellEnvironment = Partial<Record<string, string>>;
 
-export const PosixShellProbeExecFile = Context.Reference<PosixShellProbeExecFile>(
-  "t3/os-jank/PosixShellProbeExecFile",
-  {
-    defaultValue: () => NodeChildProcess.execFileSync,
-  },
-);
+/** What the login shell answered last time, so a start never waits for it. */
+const loginShellCachePath = (cacheDir: string) => `${cacheDir}/login-shell-env.json`;
 
-function readSlowLoginShellEnvironment(
-  shell: string,
-  execFile: PosixShellProbeExecFile,
-): Partial<Record<string, string>> {
-  return readEnvironmentFromLoginShell(shell, LOGIN_SHELL_ENV_NAMES, (file, args, options) =>
-    execFile(file, args, {
-      ...options,
-      timeout: SLOW_LOGIN_SHELL_TIMEOUT_MS,
-    }),
-  );
+function readCachedLoginShellEnvironment(cachePath: string): LoginShellEnvironment {
+  try {
+    const cached: unknown = JSON.parse(NodeFS.readFileSync(cachePath, "utf8"));
+    if (typeof cached !== "object" || cached === null) return {};
+    return Object.fromEntries(
+      Object.entries(cached).filter(
+        (entry): entry is [string, string] =>
+          LOGIN_SHELL_ENV_NAMES.some((name) => name === entry[0]) && typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedLoginShellEnvironment(
+  cachePath: string,
+  shellEnvironment: LoginShellEnvironment,
+): void {
+  try {
+    NodeFS.writeFileSync(cachePath, JSON.stringify(shellEnvironment), { mode: 0o600 });
+  } catch (error) {
+    logPathHydrationWarning("Failed to save the login shell PATH.", error);
+  }
 }
 
 function applyLoginShellEnvironment(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
-  shellEnvironment: Partial<Record<string, string>>,
-  fallbackPath?: string,
+  shellEnvironment: LoginShellEnvironment,
 ): void {
   const shellPath = shellEnvironment.PATH;
   // fnm gives every probe shell its own multishell folder; drop the last probe's on a re-read.
@@ -92,11 +99,7 @@ function applyLoginShellEnvironment(
           .filter((entry) => entry !== staleMultishell && !entry.startsWith(`${staleMultishell}/`))
           .join(":")
       : path;
-  const mergedPath = mergePathEntries(
-    withoutStale(shellPath ?? fallbackPath),
-    withoutStale(env.PATH),
-    platform,
-  );
+  const mergedPath = mergePathEntries(withoutStale(shellPath), withoutStale(env.PATH), platform);
   if (mergedPath) {
     env.PATH = mergedPath;
   }
@@ -117,48 +120,30 @@ function applyLoginShellEnvironment(
   }
 }
 
+const SYSTEM_PATH_DIRS = new Set(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+
+// Runs before the server listens, so it only reads the cache and checks known folders. The provider
+// registry reads the login shell in the background afterwards.
 function hydratePosixPath(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
-  execFile: PosixShellProbeExecFile,
+  cachePath: string,
 ): void {
-  let shellEnvironment: Partial<Record<string, string>> = {};
-  let waitedForSlowShell = false;
-  for (const shell of listLoginShellCandidates(platform, env.SHELL)) {
-    try {
-      shellEnvironment = readEnvironmentFromLoginShell(shell, LOGIN_SHELL_ENV_NAMES, execFile);
-    } catch (error) {
-      logPathHydrationWarning(`Failed to read PATH from login shell ${shell}.`, error);
-      // A profile can be slow only while the machine boots. Wait for it once,
-      // here: providers copy this env when they are built, so a later read
-      // would never reach them.
-      if (!waitedForSlowShell && (error as NodeJS.ErrnoException | null)?.code === "ETIMEDOUT") {
-        waitedForSlowShell = true;
-        try {
-          shellEnvironment = readSlowLoginShellEnvironment(shell, execFile);
-        } catch (retryError) {
-          logPathHydrationWarning(
-            `Failed to read PATH from slow login shell ${shell}.`,
-            retryError,
-          );
-        }
-      }
-    }
-
-    if (shellEnvironment.PATH) break;
-  }
-
-  const launchctlPath =
-    platform === "darwin" && !shellEnvironment.PATH ? readPathFromLaunchctl(execFile) : undefined;
-  applyLoginShellEnvironment(env, platform, shellEnvironment, launchctlPath);
-  if (!shellEnvironment.PATH && !launchctlPath) {
-    const withCliDirs = mergePathEntries(
-      env.PATH,
-      listExistingPosixCliDirs(env, platform).join(":"),
-      platform,
-    );
-    if (withCliDirs) env.PATH = withCliDirs;
-  }
+  const cached = readCachedLoginShellEnvironment(cachePath);
+  applyLoginShellEnvironment(env, platform, cached);
+  const cliDirs = listExistingPosixCliDirs(env, platform);
+  const path = cached.PATH
+    ? mergePathEntries(env.PATH, cliDirs.join(":"), platform)
+    : // Ahead of the system folders: the macOS stubs for git and python there ask to install Xcode.
+      mergePathEntries(
+        [
+          ...(env.PATH ?? "").split(":").filter((entry) => !SYSTEM_PATH_DIRS.has(entry)),
+          ...cliDirs,
+        ].join(":"),
+        env.PATH,
+        platform,
+      );
+  if (path) env.PATH = path;
 }
 
 function hydratePosixHome(
@@ -173,7 +158,8 @@ function hydratePosixHome(
   }
 }
 
-export const fixPath = Effect.fn("fixPath")(function* (options?: {
+export const fixPath = Effect.fn("fixPath")(function* (options: {
+  readonly cacheDir: string;
   readonly shellEnvironmentPrepared?: boolean | undefined;
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const platform = yield* HostProcess.Platform;
@@ -181,7 +167,7 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
 
   if (platform === "win32") {
     // Desktop already populated the child env; repeating PowerShell probes costs seconds.
-    if (options?.shellEnvironmentPrepared === true) return;
+    if (options.shellEnvironmentPrepared === true) return;
     const repairedEnvironment = yield* resolveWindowsEnvironment(env).pipe(
       Effect.provideService(WindowsPathRegistry, readWindowsPath),
       Effect.catchDefect((defect) =>
@@ -211,9 +197,10 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
       }),
     ),
   );
-  if (options?.shellEnvironmentPrepared === true) return;
-  const execFile = yield* PosixShellProbeExecFile;
-  yield* Effect.sync(() => hydratePosixPath(env, platform, execFile)).pipe(
+  if (options.shellEnvironmentPrepared === true) return;
+  yield* Effect.sync(() =>
+    hydratePosixPath(env, platform, loginShellCachePath(options.cacheDir)),
+  ).pipe(
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
         logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);
@@ -223,7 +210,7 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
 });
 
 const readLoginShellOutput = Effect.fn("readLoginShellOutput")(
-  function* (shell: string, names: ReadonlyArray<string>) {
+  function* (shell: string, names: ReadonlyArray<string>, _timeout: Duration.Duration) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const child = yield* spawner.spawn(
       ChildProcess.make(shell, ["-ilc", buildEnvironmentCaptureCommand(shell, names)], {
@@ -246,39 +233,45 @@ const readLoginShellOutput = Effect.fn("readLoginShellOutput")(
     return "";
   },
   Effect.scoped,
-  Effect.timeoutOption(LOGIN_SHELL_TIMEOUT),
+  (effect, _shell, _names, timeout) => Effect.timeoutOption(effect, timeout),
 );
 
 // Runs even when the desktop prepared the environment: that capture was taken
 // once at launch. Only the user's own shell counts; a fallback shell's PATH is
 // not their environment. Failure leaves PATH alone.
-export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(function* () {
-  const platform = yield* HostProcess.Platform;
-  if (platform !== "darwin" && platform !== "linux") return;
-  const env = yield* HostProcess.Environment;
-  const [shell] = listLoginShellCandidates(platform, env.SHELL);
-  if (!shell) return;
+export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
+  function* (options?: { readonly cacheDir?: string; readonly timeout?: Duration.Duration }) {
+    const timeout = options?.timeout ?? LOGIN_SHELL_TIMEOUT;
+    const platform = yield* HostProcess.Platform;
+    if (platform !== "darwin" && platform !== "linux") return;
+    const env = yield* HostProcess.Environment;
+    const [shell] = listLoginShellCandidates(platform, env.SHELL);
+    if (!shell) return;
 
-  const output = yield* readLoginShellOutput(shell, LOGIN_SHELL_ENV_NAMES).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning(`Failed to read PATH from login shell ${shell}.`, cause).pipe(
-        Effect.as(Option.some("")),
+    const output = yield* readLoginShellOutput(shell, LOGIN_SHELL_ENV_NAMES, timeout).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(`Failed to read PATH from login shell ${shell}.`, cause).pipe(
+          Effect.as(Option.some("")),
+        ),
       ),
-    ),
-  );
-  if (Option.isNone(output)) {
-    yield* Effect.logWarning(
-      `Timed out reading PATH from login shell ${shell} after ${Duration.format(LOGIN_SHELL_TIMEOUT)}; PATH is unchanged.`,
     );
-    return;
-  }
-  const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
-  if (shellEnvironment.PATH) {
-    applyLoginShellEnvironment(env, platform, shellEnvironment);
-  } else {
-    yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
-  }
-});
+    if (Option.isNone(output)) {
+      yield* Effect.logWarning(
+        `Timed out reading PATH from login shell ${shell} after ${Duration.format(timeout)}; PATH is unchanged.`,
+      );
+      return;
+    }
+    const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
+    if (shellEnvironment.PATH) {
+      applyLoginShellEnvironment(env, platform, shellEnvironment);
+      if (options?.cacheDir) {
+        writeCachedLoginShellEnvironment(loginShellCachePath(options.cacheDir), shellEnvironment);
+      }
+    } else {
+      yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
+    }
+  },
+);
 
 /**
  * Reads `names` from the user's login shell, where a desktop launch never saw their exports.
@@ -291,7 +284,7 @@ export const readLoginShellVariables = Effect.fn("readLoginShellVariables")(func
   if (names.length === 0 || (platform !== "darwin" && platform !== "linux")) return {};
   const [shell] = listLoginShellCandidates(platform, (yield* HostProcess.Environment).SHELL);
   if (!shell) return {};
-  const output = yield* readLoginShellOutput(shell, names).pipe(
+  const output = yield* readLoginShellOutput(shell, names, LOGIN_SHELL_TIMEOUT).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning(`Failed to read variables from login shell ${shell}.`, cause).pipe(
         Effect.as(Option.none<string>()),
@@ -332,7 +325,7 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    return join(yield* HostProcess.HomeDirectory, ".collabcore-engine");
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

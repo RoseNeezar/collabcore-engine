@@ -38,7 +38,11 @@ import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
+import {
+  refreshPathFromLoginShell,
+  refreshWindowsPath,
+  SLOW_LOGIN_SHELL_TIMEOUT,
+} from "../os-jank.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -882,30 +886,40 @@ export const layer = Layer.effect(
     const readHostPath = () => hostEnvironment.PATH ?? hostEnvironment.Path ?? hostEnvironment.path;
     const lastHostPathRef = yield* Ref.make(readHostPath());
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const refreshHostPath = yield* refreshWindowsPath().pipe(
-      Effect.andThen(refreshPathFromLoginShell()),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.andThen(
-        Effect.suspend(() => {
-          const path = readHostPath();
-          return Ref.getAndSet(lastHostPathRef, path).pipe(Effect.map((last) => last !== path));
-        }),
-      ),
-      Effect.flatMap((changed) =>
-        changed
-          ? Ref.get(providersRef).pipe(
-              Effect.flatMap((providers) =>
-                instanceRegistryMutator.rebuild(
-                  providers
-                    .filter((provider) => provider.enabled && !provider.installed)
-                    .map((provider) => provider.instanceId),
+    const readHostPathAndRebuild = (timeout?: Duration.Duration) =>
+      refreshWindowsPath().pipe(
+        Effect.andThen(
+          refreshPathFromLoginShell({
+            cacheDir: config.providerStatusCacheDir,
+            ...(timeout ? { timeout } : {}),
+          }),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.andThen(
+          Effect.suspend(() => {
+            const path = readHostPath();
+            return Ref.getAndSet(lastHostPathRef, path).pipe(Effect.map((last) => last !== path));
+          }),
+        ),
+        Effect.flatMap((changed) =>
+          changed
+            ? Ref.get(providersRef).pipe(
+                Effect.flatMap((providers) =>
+                  instanceRegistryMutator.rebuild(
+                    providers
+                      .filter((provider) => provider.enabled && !provider.installed)
+                      .map((provider) => provider.instanceId),
+                  ),
                 ),
-              ),
-            )
-          : Effect.void,
-      ),
+              )
+            : Effect.void,
+        ),
+      );
+    const refreshHostPath = yield* readHostPathAndRebuild().pipe(
       Effect.cachedWithTTL(Duration.seconds(10)),
     );
+    // Startup used the PATH of the last run; a slow profile only delays this check.
+    yield* readHostPathAndRebuild(SLOW_LOGIN_SHELL_TIMEOUT).pipe(Effect.forkIn(serviceScope));
     const cacheGenerationRef = yield* Ref.make(0);
     const refreshAllInFlightRef = yield* Ref.make<
       Option.Option<{ readonly completion: RefreshAllCompletion; readonly generation: number }>
